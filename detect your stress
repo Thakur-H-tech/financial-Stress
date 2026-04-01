@@ -1,0 +1,117 @@
+import streamlit as st
+import numpy as np
+import pandas as pd
+import joblib
+from tensorflow.keras.models import load_model
+
+# Load model
+model = load_model("model.keras", compile=False)
+scaler = joblib.load("scaler.pkl")
+
+st.set_page_config(page_title="Financial Analyzer", layout="wide")
+
+st.title("💳 AI Financial Health Analyzer")
+st.caption("Upload your bank statement to detect financial risk")
+
+# Upload CSV
+uploaded_file = st.file_uploader("Upload File", type=["csv", "xlsx"])
+
+if uploaded_file:
+    if uploaded_file.name.endswith(".csv"):
+        df = pd.read_csv(uploaded_file)
+    else:
+        df = pd.read_excel(uploaded_file)
+
+    st.subheader("📄 Raw Data")
+    st.dataframe(df)
+
+    # Categorization
+    def categorize(desc):
+        desc = str(desc).lower()
+        if "swiggy" in desc or "zomato" in desc:
+            return "Food"
+        elif "amazon" in desc or "flipkart" in desc:
+            return "Shopping"
+        elif "rent" in desc:
+            return "Rent"
+        elif "uber" in desc:
+            return "Transport"
+        elif "netflix" in desc:
+            return "Entertainment"
+        elif "bill" in desc:
+            return "Utilities"
+        elif "salary" in desc:
+            return "Income"
+        else:
+            return "Other"
+
+    df["Category"] = df["Description"].apply(categorize)
+
+    st.subheader("📊 Categorized Data")
+    st.dataframe(df)
+
+    # Financial calculations
+    income = df[df["Amount"] > 0]["Amount"].sum()
+    expenses = abs(df[df["Amount"] < 0]["Amount"].sum())
+    savings = income - expenses
+
+    debt = 10000  # default assumption (you can later make input field)
+
+    savings_ratio = savings / income if income != 0 else 0
+    expense_ratio = expenses / income if income != 0 else 0
+    debt_income_ratio = debt / income if income != 0 else 0
+
+    # ML Prediction
+    features = np.array([[income, expenses, savings, debt,
+                          savings_ratio, expense_ratio, debt_income_ratio]])
+
+    features = scaler.transform(features)
+    prediction = model.predict(features)[0][0]
+    risk_score = int(prediction * 100)
+
+    # KPI Cards
+    col1, col2, col3 = st.columns(3)
+    col1.metric("💰 Income", f"₹{int(income)}")
+    col2.metric("💸 Expenses", f"₹{int(expenses)}")
+    col3.metric("💾 Savings", f"₹{int(savings)}")
+
+    # Risk
+    st.subheader("📊 Financial Risk Score")
+    st.progress(risk_score)
+    st.write(f"Risk Score: {risk_score}/100")
+
+    if risk_score > 70:
+        st.error("🔴 High Financial Stress")
+    elif risk_score > 40:
+        st.warning("🟠 Moderate Risk")
+    else:
+        st.success("🟢 Financially Stable")
+
+    # Category Graph
+    st.subheader("📈 Spending by Category")
+
+    category_spend = df[df["Amount"] < 0].groupby("Category")["Amount"].sum().abs()
+    st.bar_chart(category_spend)
+
+    # AI Suggestions
+    st.subheader("🤖 Smart Recommendations")
+
+    if risk_score > 70:
+        st.info("Reduce spending on non-essential categories like shopping & entertainment.")
+        st.info("Focus on debt repayment and build emergency savings.")
+
+    elif risk_score > 40:
+        st.info("Track your expenses and try to optimize spending.")
+        st.info("Increase savings gradually.")
+
+    else:
+        st.info("You are financially stable. Consider investing your surplus funds.")
+
+    # Insights
+    st.subheader("📌 Key Insights")
+    st.write(f"Savings Ratio: {savings_ratio:.2f}")
+    st.write(f"Expense Ratio: {expense_ratio:.2f}")
+    st.write(f"Debt-to-Income Ratio: {debt_income_ratio:.2f}")
+
+else:
+    st.info("👆 Upload a CSV file to start analysis")
